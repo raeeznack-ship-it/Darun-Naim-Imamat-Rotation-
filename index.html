@@ -15,8 +15,6 @@ button,select{font:inherit;color:var(--ink);background:var(--card);border:1px so
 .row small,.note{display:block;color:var(--muted);font-size:13px}.row select{max-width:55%}
 .tools{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 #status{font-size:14px;margin:12px 0;min-height:1.4em}
-dialog{border:0;border-radius:16px;padding:20px;width:min(400px,92vw);background:var(--card);color:var(--ink)}dialog::backdrop{background:#000a}
-dialog button{display:block;width:100%;margin-top:8px;text-align:left}
 </style></head><body><main>
 <h1>Imamat Rota</h1>
 <section class="hero"><span id="heroDate"></span><b id="heroName">Loading</b><button id="share">Share on WhatsApp</button></section>
@@ -27,8 +25,6 @@ dialog button{display:block;width:100%;margin-top:8px;text-align:left}
 <h2>Coming weekends</h2><div id="list"></div>
 <p class="note">Order: Ml Raeez, Moulana Thaafir, Moulana Allie, Sheikh Waseem. Tap a name to change who is on. Changes show for everyone.</p>
 </main>
-<dialog id="dlg"><strong id="dTitle"></strong><form method="dialog">
-<button value="swap" id="dSwap"></button><button value="one">Change this weekend only</button><button value="">Cancel</button></form></dialog>
 <script>
 // Paste your two Supabase values between the quotes
 const SUPABASE_URL = "https://kknvsmmmcispjcyzurrv.supabase.co";
@@ -79,19 +75,6 @@ async function save(changes){
     await load();say("Saved for everyone.");
   }else{Object.assign(swaps,changes);render();}
 }
-function choose(d,next){
-  const prev=who(d);
-  const other=weekends(60).find(x=>x>d && who(x)===next);
-  $("dTitle").textContent=P[next]+" on "+label(d)+"?";
-  $("dSwap").hidden=!other;
-  if(other) $("dSwap").textContent="Swap: "+P[prev]+" takes "+label(other);
-  const dlg=$("dlg");dlg.returnValue="";dlg.showModal();
-  dlg.onclose=()=>{
-    if(dlg.returnValue==="swap") save({[d]:next,[other]:prev});
-    else if(dlg.returnValue==="one") save({[d]:next});
-    else render();
-  };
-}
 function render(){
   if(!ready){$("heroName").textContent="Unavailable";$("list").textContent="";$("share").hidden=true;return;}
   $("share").hidden=false;
@@ -101,10 +84,9 @@ function render(){
   $("list").replaceChildren(...all.filter(d=>!f||who(d)===f).map(d=>{
     const row=document.createElement("div");row.className="row";
     const text=document.createElement("div");text.textContent=label(d);
-    if(who(d)!==normal(d)){const s=document.createElement("small");s.textContent="Changed, normally "+P[normal(d)];text.append(s);}
     const sel=document.createElement("select");sel.setAttribute("aria-label","Who is on for "+label(d));
     IDS.forEach(i=>sel.add(new Option(P[i],i,false,i===who(d))));
-    sel.onchange=()=>choose(d,sel.value);
+    sel.onchange=()=>save({[d]:sel.value});
     row.append(text,sel);return row;
   }));
 }
@@ -122,6 +104,6 @@ $("cal").onclick=()=>{
   a.href=URL.createObjectURL(new Blob([["BEGIN:VCALENDAR","VERSION:2.0","PRODID:imamat",...events,"END:VCALENDAR"].join("\r\n")],{type:"text/calendar"}));
   a.download="imamat.ics";a.click();
 };
-document.addEventListener("visibilitychange",()=>{if(!document.hidden&&!$("dlg").open)load();});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)load();});
 load();
 </script></body></html>
