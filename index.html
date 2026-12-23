@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#123c36"><title>Imamat Rota</title>
+<style>
+:root{--bg:#eef3f1;--card:#fff;--ink:#14211f;--muted:#566a65;--line:#cfdcd8;--deep:#123c36;--gold:#e2b857;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1715;--card:#172320;--ink:#e8f0ee;--muted:#9bb0aa;--line:#2b3d39;--deep:#1b4f47;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:620px;margin:auto;padding:20px 16px 48px}h1{font:600 22px Georgia,serif;margin:0 0 14px}h2{font:600 19px Georgia,serif;margin:28px 0 8px}
+.hero{background:var(--deep);color:#fff;border-radius:120px 120px 18px 18px;padding:38px 20px 20px;text-align:center;border-bottom:5px solid var(--gold)}
+.hero b{display:block;font:600 34px/1.2 Georgia,serif;margin:6px 0 14px}
+button,select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 12px;cursor:pointer}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.row{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:12px 2px;border-bottom:1px solid var(--line)}
+.row small,.note{display:block;color:var(--muted);font-size:13px}.row select{max-width:55%}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+#status{font-size:14px;margin:12px 0;min-height:1.4em}
+dialog{border:0;border-radius:16px;padding:20px;width:min(400px,92vw);background:var(--card);color:var(--ink)}dialog::backdrop{background:#000a}
+dialog button{display:block;width:100%;margin-top:8px;text-align:left}
+</style></head><body><main>
+<h1>Imamat Rota</h1>
+<section class="hero"><span id="heroDate"></span><b id="heroName">Loading</b><button id="share">Share on WhatsApp</button></section>
+<p id="status" role="status"></p>
+<div class="tools">
+<select id="filter" aria-label="Show weekends for"><option value="">Everyone’s weekends</option></select>
+<button id="cal" hidden>Add to calendar</button></div>
+<h2>Coming weekends</h2><div id="list"></div>
+<p class="note">Order: Ml Raeez, Moulana Thaafir, Moulana Allie, Sheikh Waseem. Tap a name to change who is on. Changes show for everyone.</p>
+</main>
+<dialog id="dlg"><strong id="dTitle"></strong><form method="dialog">
+<button value="swap" id="dSwap"></button><button value="one">Change this weekend only</button><button value="">Cancel</button></form></dialog>
+<script>
+// Paste your two Supabase values between the quotes
+const SUPABASE_URL = "https://kknvsmmmcispjcyzurrv.supabase.co";
+const SUPABASE_KEY = "sb_publishable_fuEV14VdTUNOKxnqxSn1zA_5-3X9HDy";
+
+const P = {raeez:"Ml Raeez",thaafir:"Moulana Thaafir",allie:"Moulana Allie",waseem:"Sheikh Waseem"};
+const IDS = Object.keys(P), DAY = 864e5, START = Date.parse("2026-12-26");
+const live = SUPABASE_URL && SUPABASE_KEY;
+let swaps = {}, ready = !live;
+const $ = id => document.getElementById(id);
+const iso = t => new Date(t).toISOString().slice(0,10);
+const normal = d => IDS[((Math.round((Date.parse(d)-START)/(7*DAY))%4)+4)%4];
+const who = d => swaps[d] || normal(d);
+const fmt = (t,o) => new Date(t).toLocaleDateString("en-GB",{timeZone:"UTC",...o});
+function label(d){
+  const a=Date.parse(d), b=a+DAY, m={day:"numeric",month:"long"};
+  const same=iso(a).slice(0,7)===iso(b).slice(0,7);
+  return fmt(a,same?{day:"numeric"}:m)+"–"+fmt(b,{...m,year:"numeric"});
+}
+function weekends(n){
+  // South African date; Sunday still belongs to the weekend that started Saturday
+  const today=Date.parse(new Date().toLocaleDateString("en-CA",{timeZone:"Africa/Johannesburg"}));
+  const dow=new Date(today).getUTCDay();
+  const first=today+(dow===0?-1:6-dow)*DAY;
+  return Array.from({length:n},(_,i)=>iso(first+i*7*DAY));
+}
+const say = t => $("status").textContent=t;
+
+async function api(path,opts={}){
+  const r=await fetch(SUPABASE_URL+"/rest/v1/swaps"+path,{...opts,cache:"no-store",
+    headers:{apikey:SUPABASE_KEY,"Content-Type":"application/json",...opts.headers}});
+  if(!r.ok) throw new Error(r.status);
+  return opts.method?null:r.json();
+}
+async function load(){
+  if(!live){say("Not connected yet: changes will not be shared or kept.");return render();}
+  try{
+    swaps=Object.fromEntries((await api("?select=*")).map(x=>[x.saturday,x.person]));
+    ready=true;say("");
+  }catch(e){say("Could not load the latest swaps. Check your connection and reopen the page.");ready=false;}
+  render();
+}
+async function save(changes){
+  const rows=Object.entries(changes).map(([saturday,person])=>({saturday,person}));
+  if(live){
+    try{await api("",{method:"POST",headers:{Prefer:"resolution=merge-duplicates"},body:JSON.stringify(rows)});}
+    catch(e){say("Not saved. Check your connection and try again.");return render();}
+    await load();say("Saved for everyone.");
+  }else{Object.assign(swaps,changes);render();}
+}
+function choose(d,next){
+  const prev=who(d);
+  const other=weekends(60).find(x=>x>d && who(x)===next);
+  $("dTitle").textContent=P[next]+" on "+label(d)+"?";
+  $("dSwap").hidden=!other;
+  if(other) $("dSwap").textContent="Swap: "+P[prev]+" takes "+label(other);
+  const dlg=$("dlg");dlg.returnValue="";dlg.showModal();
+  dlg.onclose=()=>{
+    if(dlg.returnValue==="swap") save({[d]:next,[other]:prev});
+    else if(dlg.returnValue==="one") save({[d]:next});
+    else render();
+  };
+}
+function render(){
+  if(!ready){$("heroName").textContent="Unavailable";$("list").textContent="";$("share").hidden=true;return;}
+  $("share").hidden=false;
+  const all=weekends(16), f=$("filter").value;
+  $("heroDate").textContent=label(all[0]);$("heroName").textContent=P[who(all[0])];
+  $("cal").hidden=!f;
+  $("list").replaceChildren(...all.filter(d=>!f||who(d)===f).map(d=>{
+    const row=document.createElement("div");row.className="row";
+    const text=document.createElement("div");text.textContent=label(d);
+    if(who(d)!==normal(d)){const s=document.createElement("small");s.textContent="Changed, normally "+P[normal(d)];text.append(s);}
+    const sel=document.createElement("select");sel.setAttribute("aria-label","Who is on for "+label(d));
+    IDS.forEach(i=>sel.add(new Option(P[i],i,false,i===who(d))));
+    sel.onchange=()=>choose(d,sel.value);
+    row.append(text,sel);return row;
+  }));
+}
+IDS.forEach(i=>$("filter").add(new Option(P[i]+" only",i)));
+$("filter").onchange=render;
+$("share").onclick=()=>{
+  const text="*Imamat Rota*\n"+weekends(4).map(d=>label(d)+": "+P[who(d)]).join("\n")+"\n"+location.href;
+  open("https://wa.me/?text="+encodeURIComponent(text),"_blank");
+};
+$("cal").onclick=()=>{
+  const f=$("filter").value, c=t=>iso(t).replaceAll("-","");
+  const events=weekends(16).filter(d=>who(d)===f).map(d=>["BEGIN:VEVENT","UID:"+d+"-"+f+"@imamat","DTSTAMP:"+c(Date.now())+"T000000Z",
+    "DTSTART;VALUE=DATE:"+c(Date.parse(d)),"DTEND;VALUE=DATE:"+c(Date.parse(d)+2*DAY),"SUMMARY:Imamat weekend: "+P[f],"END:VEVENT"].join("\r\n"));
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([["BEGIN:VCALENDAR","VERSION:2.0","PRODID:imamat",...events,"END:VCALENDAR"].join("\r\n")],{type:"text/calendar"}));
+  a.download="imamat.ics";a.click();
+};
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&!$("dlg").open)load();});
+load();
+</script></body></html>
